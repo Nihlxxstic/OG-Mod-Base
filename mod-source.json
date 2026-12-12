@@ -1,0 +1,28 @@
+{
+  "schemaVersion": "1.0.0",
+  "sourceName": "Nihlxxstic's Mods",
+  "lastUpdated": "2026-12-12T10:45:00Z",
+  "mods": {
+    "jak1-achievements": {
+      "displayName": "Jak 1 Achievements",
+      "description": "Adds achievements with an on-screen unlock pop-up. Milestone 1: first Power Cell, 100 orbs, first death.",
+      "authors": ["Nihlxxstic"],
+      "tags": ["gameplay"],
+      "supportedGames": ["jak1"],
+      "websiteUrl": "https://github.com/Nihlxxstic/OG-Mod-Base",
+      "versions": [
+        {
+          "version": "0.0.1",
+          "publishedDate": "2026-12-12T10:45:00Z",
+          "supportedGames": ["jak1"],
+          "assets": {
+            "windows": "https://github.com/Nihlxxstic/OG-Mod-Base/releases/download/v0.0.1/windows-v0.0.1.zip",
+            "linux": "https://github.com/Nihlxxstic/OG-Mod-Base/releases/download/v0.0.1/linux-v0.0.1.tar.gz",
+            "macos": "https://github.com/Nihlxxstic/OG-Mod-Base/releases/download/v0.0.1/macos-intel-v0.0.1.tar.gz"
+          }
+        }
+      ]
+    }
+  },
+  "texturePacks": {}
+}
