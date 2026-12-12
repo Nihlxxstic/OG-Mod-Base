@@ -1,0 +1,162 @@
+;;-*-Lisp-*-
+(in-package goal)
+
+;; name: achievements.gc
+;; name in dgo: achievements
+;; dgos: GAME
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Achievements - milestone 1
+;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+#|
+  A small achievement system:
+    - a table of achievements (name + description + unlocked flag)
+    - check-achievements, which looks at *game-info* and unlocks anything whose condition is met
+    - a background process that runs the checks every frame and shows an
+      "ACHIEVEMENT UNLOCKED" toast in the top-left corner for a few seconds
+
+  Not done yet (later milestones):
+    - saving unlocks to disk (right now they reset when the game is closed)
+    - a proper menu page listing every achievement
+
+  To add an achievement:
+    1. add a constant below and bump ACH_COUNT
+    2. add an entry to *achievements* in the same position
+    3. add its condition to check-achievements
+|#
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Definitions
+;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(defconstant ACH_FIRST_CELL 0)
+(defconstant ACH_ORBS_100 1)
+(defconstant ACH_FIRST_DEATH 2)
+(defconstant ACH_COUNT 3)
+
+(deftype achievement (basic)
+  ((name     string)
+   (desc     string)
+   (unlocked symbol)))
+
+;; order must match the constants above
+(define *achievements*
+  (new 'static 'boxed-array :type achievement
+    (new 'static 'achievement :name "Spark of Hope" :desc "Collect your first Power Cell" :unlocked #f)
+    (new 'static 'achievement :name "Orb Hoarder" :desc "Collect 100 Precursor Orbs" :unlocked #f)
+    (new 'static 'achievement :name "Ouch" :desc "Die for the first time" :unlocked #f)))
+
+;; how long each toast stays on screen
+(defconstant ACH_TOAST_TIME (seconds 4))
+
+;; small ring buffer, so several unlocks in one frame (e.g. loading a save) each get a toast
+(defconstant ACH_QUEUE_SIZE 8)
+
+(define *ach-toast-queue* (new 'static 'boxed-array :type int32 0 0 0 0 0 0 0 0))
+(define *ach-toast-head* 0) ;; next toast to show
+(define *ach-toast-tail* 0) ;; where the next unlock is written
+(define *ach-toast-start* (the-as time-frame 0)) ;; 0 = current toast not started yet
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Unlocking
+;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(defun achievement-unlocked? ((idx int))
+  (-> *achievements* idx unlocked))
+
+(defun queue-achievement-toast ((idx int))
+  ;; drop the toast if the queue is full rather than overwriting one not yet shown
+  (when (< (- *ach-toast-tail* *ach-toast-head*) ACH_QUEUE_SIZE)
+    (set! (-> *ach-toast-queue* (mod *ach-toast-tail* ACH_QUEUE_SIZE)) idx)
+    (+! *ach-toast-tail* 1))
+  (none))
+
+(defun unlock-achievement ((idx int))
+  (when (not (achievement-unlocked? idx))
+    (set! (-> *achievements* idx unlocked) #t)
+    (format 0 "[achievements] unlocked: ~S - ~S~%" (-> *achievements* idx name) (-> *achievements* idx desc))
+    (queue-achievement-toast idx))
+  (none))
+
+(defun reset-achievements ()
+  "Lock everything again. Handy for testing from the REPL: (reset-achievements)"
+  (dotimes (i ACH_COUNT)
+    (set! (-> *achievements* i unlocked) #f))
+  (set! *ach-toast-head* 0)
+  (set! *ach-toast-tail* 0)
+  (set! *ach-toast-start* 0)
+  (none))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Conditions
+;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(defun check-achievements ()
+  ;; Power Cells collected (a float in game-info)
+  (when (>= (-> *game-info* fuel) 1.0)
+    (unlock-achievement ACH_FIRST_CELL))
+  ;; money-total is every orb ever collected on this save, money is what you're holding right now
+  (when (>= (-> *game-info* money-total) 100.0)
+    (unlock-achievement ACH_ORBS_100))
+  (when (>= (-> *game-info* total-deaths) 1)
+    (unlock-achievement ACH_FIRST_DEATH))
+  ;; example of a task-based one, for later:
+  ;; (when (task-complete? *game-info* (game-task village1-mayor-money))
+  ;;   (unlock-achievement ACH_SOMETHING))
+  (none))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Toast drawing
+;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(defun draw-achievement-toast ()
+  (when (< *ach-toast-head* *ach-toast-tail*)
+    (let ((idx (-> *ach-toast-queue* (mod *ach-toast-head* ACH_QUEUE_SIZE))))
+      ;; first frame of this toast
+      (when (zero? *ach-toast-start*)
+        (set! *ach-toast-start* (current-time))
+        (sound-play "get-all-orbs"))
+      (with-dma-buffer-add-bucket ((buf (-> (current-frame) global-buf)) (bucket-id debug-no-zbuf))
+        (draw-string-xy-scaled "ACHIEVEMENT UNLOCKED"
+                               buf
+                               16
+                               16
+                               (font-color yellow)
+                               (font-flags shadow kerning)
+                               0.6)
+        (draw-string-xy-scaled (-> *achievements* idx name)
+                               buf
+                               16
+                               28
+                               (font-color white)
+                               (font-flags shadow kerning)
+                               0.8)
+        (draw-string-xy-scaled (-> *achievements* idx desc)
+                               buf
+                               16
+                               42
+                               (font-color default)
+                               (font-flags shadow kerning)
+                               0.6))
+      ;; done with this one, move to the next
+      (when (time-elapsed? *ach-toast-start* ACH_TOAST_TIME)
+        (+! *ach-toast-head* 1)
+        (set! *ach-toast-start* 0))))
+  (none))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Background process
+;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(defun achievements-on ()
+  "Spawn the achievement process if it isn't running. Safe to call every frame."
+  (when (not (process-by-name 'achievement-proc *active-pool*))
+    (process-spawn-function process
+                            :name 'achievement-proc
+                            (lambda :behavior process ()
+                              (loop
+                                (check-achievements)
+                                (draw-achievement-toast)
+                                (suspend)))))
+  (none))
